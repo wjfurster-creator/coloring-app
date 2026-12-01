@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Coloring studio</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f4f6f8; color: #1a1a1a; }
+  header { padding: 12px 14px 0; }
+  h1 { margin: 0; font-size: 19px; font-weight: 700; }
+  .hint { margin: 2px 0 0; font-size: 13px; color: #667; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; }
+  .chip, .tool { border: 1px solid #ccd2d8; background: #fff; border-radius: 10px; padding: 8px 14px; font-size: 14px; cursor: pointer; min-height: 38px; }
+  .chip.on { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
+  .tool:active { background: #eceff2; }
+  .swatch { width: 32px; height: 32px; border-radius: 10px; border: 3px solid transparent; cursor: pointer; padding: 0; }
+  .swatch.on { border-color: #1a1a1a; }
+  #colorName { font-size: 13px; color: #667; min-width: 60px; }
+  .seg { display: flex; border: 1px solid #ccd2d8; border-radius: 10px; overflow: hidden; margin-left: auto; }
+  .seg .chip { border: 0; border-radius: 0; }
+  label.size { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #445; }
+  input[type=range] { width: 90px; accent-color: #1a1a1a; }
+  #wrap { margin: 0 14px 14px; }
+  #stage, #rc { display: block; width: 100%; height: auto; border: 1px solid #ccd2d8; border-radius: 14px; background: #fff; touch-action: none; }
+  #rc { display: none; }
+  #stage.fillmode, #rc.fillmode { cursor: pointer; }
+  .fillable { transition: fill .15s ease; transform-box: fill-box; transform-origin: center; }
+  .pop { animation: pop .18s ease; }
+  @keyframes pop { 50% { transform: scale(1.07); } }
+  #banner { display: none; margin: 0 14px 10px; padding: 8px 12px; background: #fff8e1; border: 1px solid #f0dfa0; border-radius: 10px; font-size: 13px; color: #6b5d1f; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Coloring studio</h1>
+  <p class="hint">Tap a shape to fill it, or use the brush to draw freehand. Import your own line art below.</p>
+</header>
+
+<div class="bar" id="templates">
+  <button class="chip on" data-t="house">House</button>
+  <button class="chip" data-t="fish">Fish</button>
+  <button class="chip" data-t="flower">Flower</button>
+  <button class="chip" id="mineChip" data-t="mine" disabled style="opacity:.4">My drawing</button>
+</div>
+
+<div class="bar">
+  <div id="palette"></div>
+  <span id="colorName">Red</span>
+  <div class="seg" id="modes">
+    <button class="chip on" data-m="fill">Fill</button>
+    <button class="chip" data-m="brush">Brush</button>
+  </div>
+  <label class="size">Brush <input type="range" id="size" min="2" max="30" value="10"></label>
+  <button class="tool" id="importBtn">Import</button>
+  <button class="tool" id="undoBtn">Undo</button>
+  <button class="tool" id="clearBtn">Clear</button>
+  <button class="tool" id="saveBtn">Save</button>
+</div>
+
+<div id="banner">This is your imported drawing. Pick House, Fish or Flower to go back to the built-in pages.</div>
+
+<div id="wrap">
+  <svg id="stage" viewBox="0 0 400 300" class="fillmode"></svg>
+  <canvas id="rc" class="fillmode"></canvas>
+</div>
+
+<input type="file" id="file" accept="image/svg+xml,image/png,image/jpeg" hidden>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const C = [
+  {n:'Red', v:'#e5484d'}, {n:'Orange', v:'#f76b15'}, {n:'Yellow', v:'#ffc53d'},
+  {n:'Green', v:'#46a758'}, {n:'Teal', v:'#12a594'}, {n:'Blue', v:'#3e8ef7'},
+  {n:'Purple', v:'#8e4ec6'}, {n:'Pink', v:'#d6409f'}, {n:'Brown', v:'#8d6e63'},
+  {n:'Gray', v:'#8b8d98'}, {n:'Black', v:'#1a1a1a'}, {n:'Eraser', v:'#ffffff'}
+];
+const WHITE = '#ffffff', INK = '#1a1a1a';
+const T = {
+house:`<rect class="fillable" data-def="${WHITE}" x="0" y="0" width="400" height="300"/>
+<rect class="fillable" data-def="#46a758" x="0" y="212" width="400" height="88"/>
+<circle class="fillable" data-def="#ffc53d" cx="62" cy="56" r="30"/>
+<rect class="fillable" data-def="${WHITE}" x="138" y="132" width="124" height="110"/>
+<polygon class="fillable" data-def="#e5484d" points="128,132 272,132 200,72"/>
+<rect class="fillable" data-def="#8e4ec6" x="184" y="172" width="34" height="70"/>
+<rect class="fillable" data-def="${WHITE}" x="154" y="152" width="28" height="28"/>
+<line x1="168" y1="152" x2="168" y2="180" style="stroke:${INK};stroke-width:2"/>
+<line x1="154" y1="166" x2="182" y2="166" style="stroke:${INK};stroke-width:2"/>
+<rect class="fillable" data-def="${WHITE}" x="220" y="152" width="28" height="28"/>
+<line x1="234" y1="152" x2="234" y2="180" style="stroke:${INK};stroke-width:2"/>
+<line x1="220" y1="166" x2="248" y2="166" style="stroke:${INK};stroke-width:2"/>
+<polygon class="fillable" data-def="#8b8d98" points="184,242 218,242 240,300 162,300"/>
+<rect class="fillable" data-def="#8d6e63" x="322" y="184" width="14" height="56"/>
+<circle class="fillable" data-def="#46a758" cx="329" cy="150" r="34"/>`,
+fish:`<rect class="fillable" data-def="#a8d8f0" x="0" y="0" width="400" height="300"/>
+<path class="fillable" data-def="#46a758" d="M56,300 C44,258 68,236 58,196 C74,232 62,262 76,300 Z"/>
+<path class="fillable" data-def="#46a758" d="M96,300 C88,268 104,250 98,220 C110,248 102,272 112,300 Z"/>
+<ellipse class="fillable" data-def="#f76b15" cx="198" cy="150" rx="96" ry="62"/>
+<polygon class="fillable" data-def="#8e4ec6" points="286,150 350,100 350,200"/>
+<path class="fillable" data-def="#ffc53d" d="M168,94 Q192,48 222,92 Q196,84 168,94 Z"/>
+<path class="fillable" data-def="#ffc53d" d="M176,206 Q196,246 226,208 Q200,214 176,206 Z"/>
+<circle class="fillable" data-def="${WHITE}" cx="150" cy="130" r="15"/>
+<circle cx="153" cy="133" r="6" style="fill:${INK}"/>
+<circle class="fillable" data-def="${WHITE}" cx="306" cy="66" r="11"/>
+<circle class="fillable" data-def="${WHITE}" cx="334" cy="42" r="8"/>
+<circle class="fillable" data-def="${WHITE}" cx="322" cy="92" r="6"/>`,
+flower:`<rect class="fillable" data-def="${WHITE}" x="0" y="0" width="400" height="300"/>
+<circle class="fillable" data-def="#ffc53d" cx="342" cy="58" r="28"/>
+<rect class="fillable" data-def="#46a758" x="0" y="248" width="400" height="52"/>
+<rect class="fillable" data-def="#46a758" x="190" y="152" width="12" height="100"/>
+<ellipse class="fillable" data-def="#46a758" cx="168" cy="208" rx="20" ry="9" transform="rotate(-28 168 208)"/>
+<ellipse class="fillable" data-def="#46a758" cx="226" cy="196" rx="20" ry="9" transform="rotate(28 226 196)"/>
+<ellipse class="fillable" data-def="#e5484d" cx="196" cy="102" rx="17" ry="27"/>
+<ellipse class="fillable" data-def="#e5484d" cx="196" cy="102" rx="17" ry="27" transform="rotate(60 196 138)"/>
+<ellipse class="fillable" data-def="#e5484d" cx="196" cy="102" rx="17" ry="27" transform="rotate(120 196 138)"/>
+<ellipse class="fillable" data-def="#e5484d" cx="196" cy="102" rx="17" ry="27" transform="rotate(180 196 138)"/>
+<ellipse class="fillable" data-def="#e5484d" cx="196" cy="102" rx="17" ry="27" transform="rotate(240 196 138)"/>
+<ellipse class="fillable" data-def="#e5484d" cx="196" cy="102" rx="17" ry="27" transform="rotate(300 196 138)"/>
+<circle class="fillable" data-def="#8e4ec6" cx="196" cy="138" r="25"/>
+<ellipse class="fillable" data-def="#3e8ef7" cx="70" cy="200" rx="16" ry="24" transform="rotate(-30 70 200)"/>
+<ellipse class="fillable" data-def="#3e8ef7" cx="104" cy="200" rx="16" ry="24" transform="rotate(30 104 200)"/>
+<ellipse class="fillable" data-def="#d6409f" cx="70" cy="128" rx="16" ry="24" transform="rotate(-25 70 128)"/>
+<ellipse class="fillable" data-def="#d6409f" cx="104" cy="128" rx="16" ry="24" transform="rotate(25 104 128)"/>
+<rect x="84" y="150" width="6" height="30" rx="3" style="fill:${INK}"/>`
+};
+
+const svg = document.getElementById('stage');
+const rc = document.getElementById('rc');
+const rctx = rc.getContext('2d');
+const palette = document.getElementById('palette');
+const colorName = document.getElementById('colorName');
+const mineChip = document.getElementById('mineChip');
+const banner = document.getElementById('banner');
+
+let colorIdx = 0, tool = 'fill', size = 10, page = 'house', surface = 'vec';
+const states = { house:null, fish:null, flower:null, mine:null };
+const undo = [];
+
+// ---------- palette ----------
+C.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.className = 'swatch' + (i === 0 ? ' on' : '');
+  b.style.background = c.v;
+  b.title = c.n;
+  b.onclick = () => { colorIdx = i; syncPalette(); };
+  palette.appendChild(b);
+});
+function syncPalette() {
+  [...palette.children].forEach((b, i) => b.classList.toggle('on', i === colorIdx));
+  colorName.textContent = C[colorIdx].n;
+}
+
+// ---------- pages ----------
+function loadTemplate(t) {
+  svg.innerHTML = `<g style="stroke:${INK};stroke-width:2.5;stroke-linejoin:round">${T[t]}</g><g id="strokes" style="pointer-events:none"></g>`;
+  svg.querySelectorAll('.fillable').forEach(el => el.style.fill = el.dataset.def || WHITE);
+}
+function saveCurrent() {
+  if (surface === 'vec') states[page] = { html: svg.innerHTML, undo: undo.splice(0) };
+  else states[page] = { img: rctx.getImageData(0, 0, rc.width, rc.height), undo: undo.splice(0) };
+}
+function loadPage(t) {
+  saveCurrent();
+  page = t;
+  const st = states[t];
+  undo.length = 0;
+  if (t === 'mine') {
+    surface = 'rast';
+    svg.style.display = 'none'; rc.style.display = 'block';
+    banner.style.display = 'block';
+    if (st) { rctx.putImageData(st.img, 0, 0); undo.push(...st.undo); }
+  } else {
+    surface = 'vec';
+    rc.style.display = 'none'; svg.style.display = 'block';
+    banner.style.display = 'none';
+    if (st) { svg.innerHTML = st.html; undo.push(...st.undo); }
+    else loadTemplate(t);
+  }
+  syncToolCursor();
+}
+document.querySelectorAll('#templates .chip[data-t]').forEach(b => {
+  if (b.id === 'mineChip') return;
+  b.onclick = () => {
+    document.querySelectorAll('#templates .chip').forEach(c => c.classList.toggle('on', c === b));
+    loadPage(b.dataset.t);
+  };
+});
+mineChip.onclick = () => {
+  document.querySelectorAll('#templates .chip').forEach(c => c.classList.toggle('on', c === mineChip));
+  loadPage('mine');
+};
+
+// ---------- tool / mode ----------
+document.getElementById('modes').onclick = e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  [...e.currentTarget.children].forEach(c => c.classList.toggle('on', c === b));
+  tool = b.dataset.m;
+  syncToolCursor();
+};
+function syncToolCursor() {
+  const f = tool === 'fill' ? 'fillmode' : '';
+  svg.className = f; rc.className = f;
+}
+document.getElementById('size').oninput = e => size = +e.target.value;
+
+// ---------- vector fill ----------
+svg.addEventListener('click', e => {
+  if (surface !== 'vec' || tool !== 'fill') return;
+  const t = e.target.closest('.fillable'); if (!t || !svg.contains(t)) return;
+  undo.push({ t: 'vec-fill', el: t, prev: t.style.fill });
+  t.style.fill = C[colorIdx].v;
+  t.classList.remove('pop'); void t.getBoundingClientRect(); t.classList.add('pop');
+});
+
+// ---------- vector brush + raster brush (shared pointer logic) ----------
+let drawing = false, path = null, d = '', last = null;
+function svgPoint(e) {
+  const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+function canvasPoint(e) {
+  const r = rc.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * rc.width / r.width, y: (e.clientY - r.top) * rc.height / r.height };
+}
+function down(e) {
+  if (tool !== 'brush') return;
+  e.preventDefault();
+  const el = surface === 'vec' ? svg : rc;
+  el.setPointerCapture && el.setPointerCapture(e.pointerId);
+  drawing = true;
+  if (surface === 'vec') {
+    const pt = svgPoint(e);
+    path = document.createElementNS(NS, 'path');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', C[colorIdx].v);
+    path.setAttribute('stroke-width', size);
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    d = `M${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`;
+    path.setAttribute('d', d);
+    svg.querySelector('#strokes').appendChild(path);
+  } else {
+    undo.push({ t: 'rast', img: rctx.getImageData(0, 0, rc.width, rc.height) });
+    trimUndo();
+    last = canvasPoint(e);
+    rctx.strokeStyle = C[colorIdx].v; rctx.fillStyle = C[colorIdx].v;
+    rctx.lineWidth = size; rctx.lineCap = 'round'; rctx.lineJoin = 'round';
+    rctx.beginPath(); rctx.arc(last.x, last.y, size / 2, 0, 7); rctx.fill();
+  }
+}
+function move(e) {
+  if (!drawing) return;
+  if (surface === 'vec') {
+    const pt = svgPoint(e);
+    d += ` L${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`; path.setAttribute('d', d);
+  } else {
+    const p = canvasPoint(e);
+    rctx.beginPath(); rctx.moveTo(last.x, last.y); rctx.lineTo(p.x, p.y); rctx.stroke();
+    last = p;
+  }
+}
+function up() {
+  if (!drawing) return;
+  drawing = false;
+  if (surface === 'vec') undo.push({ t: 'vec-stroke', el: path });
+}
+svg.addEventListener('pointerdown', down); svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up);
+rc.addEventListener('pointerdown', down); rc.addEventListener('pointermove', move); rc.addEventListener('pointerup', up);
+
+// ---------- raster bucket fill ----------
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function floodFill(ctx, x, y, rgb, tol) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  x |= 0; y |= 0;
+  if (x < 0 || y < 0 || x >= w || y >= h) return;
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const si = (y * w + x) * 4;
+  const tr = d[si], tg = d[si+1], tb = d[si+2], ta = d[si+3];
+  const [nr, ng, nb] = rgb;
+  const match = i => Math.abs(d[i]-tr) <= tol && Math.abs(d[i+1]-tg) <= tol &&
+                       Math.abs(d[i+2]-tb) <= tol && Math.abs(d[i+3]-ta) <= tol;
+  if (match(si) && tr === nr && tg === ng && tb === nb) return;
+  const seen = new Uint8Array(w * h), stack = [y * w + x];
+  while (stack.length) {
+    const p = stack.pop();
+    if (seen[p]) continue;
+    const i = p * 4;
+    if (!match(i)) continue;
+    seen[p] = 1;
+    d[i] = nr; d[i+1] = ng; d[i+2] = nb; d[i+3] = 255;
+    const px = p % w, py = (p / w) | 0;
+    if (px > 0) stack.push(p - 1);
+    if (px < w - 1) stack.push(p + 1);
+    if (py > 0) stack.push(p - w);
+    if (py < h - 1) stack.push(p + w);
+  }
+  ctx.putImageData(img, 0, 0);
+}
+rc.addEventListener('click', e => {
+  if (surface !== 'rast' || tool !== 'fill') return;
+  const p = canvasPoint(e);
+  undo.push({ t: 'rast', img: rctx.getImageData(0, 0, rc.width, rc.height) });
+  trimUndo();
+  floodFill(rctx, p.x, p.y, hexRgb(C[colorIdx].v), 48);
+});
+
+function trimUndo() { while (undo.length > 14) undo.shift(); }
+
+// ---------- import ----------
+document.getElementById('importBtn').onclick = () => document.getElementById('file').click();
+document.getElementById('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (f.type === 'image/svg+xml' || f.name.toLowerCase().endsWith('.svg')) {
+    f.text().then(importSVG).catch(() => alert('Could not read that SVG file.'));
+  } else {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1000, s = Math.min(1, max / Math.max(img.width, img.height));
+      rc.width = Math.round(img.width * s); rc.height = Math.round(img.height * s);
+      rctx.fillStyle = '#fff'; rctx.fillRect(0, 0, rc.width, rc.height);
+      rctx.drawImage(img, 0, 0, rc.width, rc.height);
+      URL.revokeObjectURL(img.src);
+      states.mine = null;
+      mineChip.disabled = false; mineChip.style.opacity = 1;
+      document.querySelectorAll('#templates .chip').forEach(c => c.classList.toggle('on', c === mineChip));
+      loadPage('mine');
+    };
+    img.src = URL.createObjectURL(f);
+  }
+  e.target.value = '';
+};
+const SHAPE = /^(path|rect|circle|ellipse|polygon|polyline)$/i;
+function importSVG(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.nodeName.toLowerCase() !== 'svg') { alert('That file is not an SVG drawing.'); return; }
+  let w = 400, h = 300;
+  try {
+    if (root.viewBox && root.viewBox.baseVal && root.viewBox.baseVal.width) {
+      w = root.viewBox.baseVal.width; h = root.viewBox.baseVal.height;
+    } else if (root.width && root.width.baseVal && root.width.baseVal.value) {
+      w = root.width.baseVal.value; h = (root.height && root.height.baseVal.value) || 300;
+    }
+  } catch (err) {}
+  const s = Math.min(400 / w, 300 / h, 1.5);
+  const g = document.createElementNS(NS, 'g');
+  g.setAttribute('transform', `translate(${(400 - w * s) / 2} ${(300 - h * s) / 2}) scale(${s})`);
+  while (root.firstChild) g.appendChild(root.firstChild);
+  g.querySelectorAll('*').forEach(el => {
+    if (!SHAPE.test(el.nodeName)) return;
+    el.classList.add('fillable');
+    const f = (el.getAttribute('fill') || '').toLowerCase();
+    if (!f || f === 'none' || f === '#fff' || f === '#ffffff' || f === 'white') {
+      el.dataset.def = WHITE; el.style.fill = WHITE;
+    } else { el.dataset.def = f; el.style.fill = f; }
+    if (!el.getAttribute('stroke')) { el.setAttribute('stroke', INK); el.setAttribute('stroke-width', 2.5); }
+  });
+  saveCurrent();
+  surface = 'vec';
+  svg.innerHTML = '';
+  const art = document.createElementNS(NS, 'g');
+  art.setAttribute('style', `stroke:${INK};stroke-width:2.5;stroke-linejoin:round`);
+  art.appendChild(g);
+  svg.appendChild(art);
+  svg.appendChild(Object.assign(document.createElementNS(NS, 'g'), { id: 'strokes' }));
+  document.getElementById('strokes').setAttribute('style', 'pointer-events:none');
+  undo.length = 0;
+  states.mine = { html: svg.innerHTML, undo: [] };
+  mineChip.disabled = false; mineChip.style.opacity = 1;
+  document.querySelectorAll('#templates .chip').forEach(c => c.classList.toggle('on', c === mineChip));
+  page = 'mine';
+  rc.style.display = 'none'; svg.style.display = 'block';
+  banner.style.display = 'block';
+}
+
+// ---------- undo / clear / save ----------
+document.getElementById('undoBtn').onclick = () => {
+  const a = undo.pop(); if (!a) return;
+  if (a.t === 'vec-fill') a.el.style.fill = a.prev;
+  else if (a.t === 'vec-stroke') a.el.remove();
+  else if (a.t === 'rast') rctx.putImageData(a.img, 0, 0);
+};
+document.getElementById('clearBtn').onclick = () => {
+  if (surface === 'vec') {
+    svg.querySelectorAll('.fillable').forEach(el => el.style.fill = el.dataset.def || WHITE);
+    const st = svg.querySelector('#strokes'); if (st) st.innerHTML = '';
+  } else {
+    rctx.fillStyle = '#fff'; rctx.fillRect(0, 0, rc.width, rc.height);
+  }
+  undo.length = 0;
+};
+function download(name, url) {
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+document.getElementById('saveBtn').onclick = () => {
+  if (surface === 'vec') {
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', NS);
+    download('my-drawing.svg', URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' })));
+  } else {
+    download('my-drawing.png', rc.toDataURL('image/png'));
+  }
+};
+
+loadTemplate('house');
+syncToolCursor();
+</script>
+</body>
+</html>
